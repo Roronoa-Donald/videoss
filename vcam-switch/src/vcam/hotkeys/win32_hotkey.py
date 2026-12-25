@@ -88,6 +88,9 @@ class Win32HotkeyBackend(HotkeyBackend):
         self._stop_event = threading.Event()
         self._start_error: Exception | None = None
         self._registered: dict[int, HotkeyBinding] = {}
+        self._registration_results: dict[str, str] = {}
+        self._registration_active = False
+        self._ready_timed_out = False
 
     def start(self, bindings: list[HotkeyBinding]) -> None:
         if sys.platform != "win32":
@@ -97,6 +100,9 @@ class Win32HotkeyBackend(HotkeyBackend):
         self._ready.clear()
         self._stop_event.clear()
         self._start_error = None
+        self._registration_results = {}
+        self._registration_active = False
+        self._ready_timed_out = False
         self._thread = threading.Thread(
             target=self._run_message_loop,
             args=(list(bindings),),
@@ -104,7 +110,7 @@ class Win32HotkeyBackend(HotkeyBackend):
             daemon=True,
         )
         self._thread.start()
-        self._ready.wait(timeout=3.0)
+        self._ready_timed_out = not self._ready.wait(timeout=3.0)
         if self._start_error is not None:
             raise self._start_error
 
@@ -122,19 +128,24 @@ class Win32HotkeyBackend(HotkeyBackend):
             for idx, binding in enumerate(bindings, start=1):
                 mods, vk = spec_to_win32(binding.spec)
                 ok = user32.RegisterHotKey(None, idx, mods, vk)
+                self._registration_results = {
+                    **self._registration_results,
+                    binding.action_id: "confirmed" if ok else "refused",
+                }
                 if ok:
                     self._registered[idx] = binding
                     registered_ids.append(idx)
                 else:
                     logger.warning(
-                        "Impossible d'enregistrer le raccourci Windows '%s' (déjà pris par une autre app).",
+                        "Enregistrement du raccourci Windows '%s' refusé.",
                         binding.spec.canonical,
                     )
             if not registered_ids:
                 self._start_error = RuntimeError(
-                    "Aucun raccourci Windows n'a pu être enregistré (tous déjà occupés)."
+                    "Aucun raccourci Windows n'a pu être enregistré."
                 )
                 return
+            self._registration_active = True
         finally:
             self._ready.set()
 
@@ -153,6 +164,7 @@ class Win32HotkeyBackend(HotkeyBackend):
                             daemon=True,
                         ).start()
         finally:
+            self._registration_active = False
             for hk_id in registered_ids:
                 try:
                     user32.UnregisterHotKey(None, hk_id)
@@ -160,7 +172,26 @@ class Win32HotkeyBackend(HotkeyBackend):
                     pass
             self._registered.clear()
 
+    def registration_status(self) -> tuple[dict[str, str], str | None]:
+        can_confirm = (
+            self._registration_active
+            and self._ready.is_set()
+            and not self._stop_event.is_set()
+        )
+        snapshot = self._registration_results
+        results = {
+            action: state if state == "refused" or can_confirm else "unverified"
+            for action, state in snapshot.items()
+        }
+        reason = None
+        if self._ready_timed_out and not self._ready.is_set():
+            reason = "timeout"
+        elif not can_confirm and "confirmed" in snapshot.values():
+            reason = "inactive"
+        return results, reason
+
     def stop(self) -> None:
+        self._registration_active = False
         self._stop_event.set()
         if sys.platform == "win32" and self._thread_id:
             try:

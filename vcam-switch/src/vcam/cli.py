@@ -12,6 +12,7 @@ import typer
 from rich import box
 from rich.console import Console
 from rich.live import Live
+from rich.markup import escape
 from rich.panel import Panel
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
@@ -121,17 +122,31 @@ def _render_status_panel(st: dict[str, Any]) -> Panel:
     table.add_row("Ressources", f"RAM : [bold]{st.get('rss_mb', 0.0)} Mo[/bold] · PID : {st.get('pid', '-')} · Uptime : {st.get('uptime_s', 0.0)} s")
 
     bindings = hk.get("bindings") or {}
+    binding_states = hk.get("binding_states") or {}
     hk_backend = hk.get("backend", "none")
-    if hk_backend != "none" and bindings:
-        hk_str = "  |  ".join(f"{k}: [bold yellow]{v}[/bold yellow]" for k, v in bindings.items())
+    if binding_states:
+        labels = {
+            "confirmed": "enregistrement confirmé au relevé (frappe non vérifiée)",
+            "refused": "enregistrement refusé",
+            "unverified": "enregistrement non confirmé",
+            "invalid": "configuration invalide",
+            "disabled": "désactivé",
+        }
+        hk_str = "  |  ".join(
+            f"{escape(k)}: {escape(entry['key'] or '—')} ({labels.get(entry['state'], 'non vérifié')})"
+            for k, entry in binding_states.items()
+        )
+        table.add_row(f"Raccourcis ({hk_backend})", hk_str)
+    elif hk_backend != "none" and bindings:
+        hk_str = "  |  ".join(f"{escape(k)}: {escape(v)} (non vérifié)" for k, v in bindings.items())
         table.add_row(f"Raccourcis ({hk_backend})", hk_str)
     else:
-        table.add_row("Raccourcis globaux", "[yellow]Inactifs[/yellow] (utilisez `vcam toggle` ou les touches terminal ci-dessous)")
+        table.add_row("Raccourcis globaux", "[yellow]Non confirmés[/yellow] (utilisez les contrôles visibles de l'application)")
 
     if st.get("last_error"):
         table.add_row("Dernière alerte", f"[bold red]{st['last_error']}[/bold red]")
     if hk.get("warning"):
-        table.add_row("Info raccourcis", f"[yellow]{hk['warning']}[/yellow]")
+        table.add_row("Info raccourcis", f"[yellow]{escape(hk['warning'])}[/yellow]")
 
     return Panel(
         table,

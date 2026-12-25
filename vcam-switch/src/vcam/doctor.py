@@ -147,8 +147,8 @@ def _check_hotkeys(session_info: dict[str, str]) -> CheckResult:
     if sys.platform == "win32":
         return CheckResult(
             category="Raccourcis globaux",
-            status="ok",
-            detail="Backend natif Win32 RegisterHotKey disponible (sans droits admin, zéro hook).",
+            status="warn",
+            detail="API Win32 disponible ; l'enregistrement des raccourcis configurés n'est pas vérifié.",
         )
     if sys.platform == "darwin":
         return CheckResult(

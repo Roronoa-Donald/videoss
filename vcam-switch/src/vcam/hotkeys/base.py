@@ -132,6 +132,10 @@ class HotkeyBackend(ABC):
     def start(self, bindings: list[HotkeyBinding]) -> None:
         """Démarre l'écoute en arrière-plan."""
 
+    def registration_status(self) -> tuple[dict[str, str], str | None]:
+        """Renvoie les résultats observés et un motif d'état, sans sonder le clavier."""
+        return {}, None
+
     @abstractmethod
     def stop(self) -> None:
         """Arrête proprement l'écoute et libère les raccourcis système."""
