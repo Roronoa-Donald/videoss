@@ -1,0 +1,7 @@
+# Fichiers locaux du lanceur et médias privés
+/.venv-vcam/
+/.vcam-launch.lock
+/*.[mM][pP]4
+__pycache__/
+.pytest_cache/
+*.py[cod]
