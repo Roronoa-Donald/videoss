@@ -29,6 +29,7 @@ from vcam.daemon import VCamDaemon, spawn_background_daemon
 from vcam.devices import list_cameras, list_virtual_outputs
 from vcam.doctor import run_doctor
 from vcam.hotkeys import parse_hotkey
+from vcam.hotkeys.windows_map import KeyboardMap
 from vcam.ipc import DaemonNotRunningError, IPCError, send_command
 
 app = typer.Typer(
@@ -126,22 +127,45 @@ def _render_status_panel(st: dict[str, Any]) -> Panel:
     hk_backend = hk.get("backend", "none")
     if binding_states:
         labels = {
-            "confirmed": "enregistrement confirmé au relevé (frappe non vérifiée)",
-            "refused": "enregistrement refusé",
-            "unverified": "enregistrement non confirmé",
-            "invalid": "configuration invalide",
+            "confirmed": "enregistré",
+            "refused": "[yellow]refusé[/yellow]",
+            "unverified": "non confirmé",
+            "invalid": "invalide ou en double",
             "disabled": "désactivé",
         }
-        hk_str = "  |  ".join(
-            f"{escape(k)}: {escape(entry['key'] or '—')} ({labels.get(entry['state'], 'non vérifié')})"
-            for k, entry in binding_states.items()
-        )
-        table.add_row(f"Raccourcis ({hk_backend})", hk_str)
+        action_names = {
+            "toggle": "Bascule", "toggle_backup": "Secours", "real_cam": "Caméra",
+            "content": "Contenu", "black": "Pause",
+        }
+        table.add_row(f"Raccourcis ({hk_backend})", "État de l’enregistrement, frappe non vérifiée")
+        for action, entry in binding_states.items():
+            key = escape(entry["key"] or "—")
+            label = labels.get(entry["state"], "non vérifié")
+            table.add_row(action_names.get(action, escape(action)), f"{key} · {label}")
+        if hk.get("retry_seconds") and any(e["state"] == "refused" for e in binding_states.values()):
+            table.add_row("Reprise", f"Nouvel essai toutes les {hk['retry_seconds']:g} s pour les refus.")
+        if hk.get("scancode_map") and (hk["scancode_map"] != "absent" or hk.get("map_changed")):
+            message = KeyboardMap(hk["scancode_map"]).describe()
+            if hk.get("map_changed"):
+                message += " Modification détectée depuis le lancement."
+            if hk.get("possibly_affected"):
+                actions = ", ".join(action_names.get(a, a) for a in hk["possibly_affected"])
+                message += f" Touches à vérifier pour {actions}."
+            table.add_row("Registre Windows", f"[yellow]{escape(message)}[/yellow]")
     elif hk_backend != "none" and bindings:
         hk_str = "  |  ".join(f"{escape(k)}: {escape(v)} (non vérifié)" for k, v in bindings.items())
         table.add_row(f"Raccourcis ({hk_backend})", hk_str)
     else:
         table.add_row("Raccourcis globaux", "[yellow]Non confirmés[/yellow] (utilisez les contrôles visibles de l'application)")
+
+    if "windows_tray" in st:
+        tray = {
+            "starting": "Démarrage du menu Windows",
+            "ready": "Clic droit sur VCam près de l’horloge",
+            "unavailable": "Menu Windows indisponible",
+            "disabled": "Menu Windows désactivé",
+        }
+        table.add_row("Autres commandes", f"{tray.get(st['windows_tray'], 'Menu non vérifié')} · vcam toggle")
 
     if st.get("last_error"):
         table.add_row("Dernière alerte", f"[bold red]{st['last_error']}[/bold red]")
@@ -414,6 +438,8 @@ def start(
             f"[bold green]VCam démarré en arrière-plan ![/bold green] "
             f"(PID {st.get('pid')}, sortie : {out.get('device')}, mode : {st.get('mode')})"
         )
+        if sys.platform == "win32":
+            console.print("Secours Windows · clic droit sur VCam près de l’horloge si activé. Vérifiez [cyan]vcam status[/cyan].")
         console.print("Commandes rapides : [cyan]vcam toggle[/cyan] · [cyan]vcam cam[/cyan] · [cyan]vcam content <fichier>[/cyan] · [cyan]vcam status[/cyan] · [cyan]vcam stop[/cyan]")
         return
 
@@ -517,6 +543,13 @@ def _print_switch_feedback(st: dict[str, Any]) -> None:
         console.print(f"[bold dim]→ Pause / Écran noir actif[/bold dim] ({src})")
     else:
         console.print(f"[bold cyan]→ Contenu projeté actif[/bold cyan] ({src})")
+
+
+@app.command()
+def rebind() -> None:
+    """Redemande les raccourcis natifs Windows sans redémarrer la vidéo."""
+    _send_or_exit("rebind")
+    console.print("Réenregistrement demandé. Vérifiez [cyan]vcam status[/cyan] et testez la bascule.")
 
 
 @app.command()

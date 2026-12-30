@@ -47,6 +47,12 @@ class HotkeyManager:
             "content": self.cfg.content,
             "black": self.cfg.black,
         }
+        native_windows = self.cfg.backend == "win32" or (
+            self.cfg.backend == "auto" and sys.platform == "win32"
+        )
+        if native_windows and self.cfg.toggle and "toggle" in actions:
+            mapping["toggle_backup"] = self.cfg.toggle_backup
+            actions = {**actions, "toggle_backup": ("Bascule de secours", actions["toggle"][1])}
         bindings: list[HotkeyBinding] = []
         configured: dict[str, dict[str, str]] = {}
         for action_id, hotkey_str in mapping.items():
@@ -57,7 +63,10 @@ class HotkeyManager:
                 continue
             desc, cb = actions[action_id]
             try:
-                spec = parse_hotkey(hotkey_str)
+                spec = parse_hotkey(hotkey_str if isinstance(hotkey_str, str) else "")
+                # Le secours ne doit jamais remplacer une action explicite.
+                if native_windows and (not spec.key.isascii() or any(b.spec == spec for b in bindings)):
+                    raise ValueError
             except ValueError:
                 logger.warning("Configuration de raccourci invalide pour '%s'.", action_id)
                 configured[action_id] = {"key": "", "state": "invalid"}
@@ -86,7 +95,8 @@ class HotkeyManager:
 
         # Sélection automatique selon OS & serveur d'affichage
         if sys.platform == "win32":
-            return [Win32HotkeyBackend(), PynputHotkeyBackend()]
+            # Un seul propriétaire des raccourcis, y compris pendant les nouvelles tentatives.
+            return [Win32HotkeyBackend()]
         if sys.platform == "darwin":
             return [PynputHotkeyBackend()]
         if sys.platform.startswith("linux"):
@@ -169,6 +179,12 @@ class HotkeyManager:
                 self._report_revision += 1
         return "none"
 
+    def request_refresh(self) -> None:
+        backend = self._backend
+        if not isinstance(backend, Win32HotkeyBackend):
+            raise RuntimeError("Les raccourcis natifs Windows ne sont pas actifs.")
+        backend.request_refresh()
+
     def summary(self) -> dict[str, object]:
         # Aucun appel au backend sous ce verrou de reporting.
         with self._report_lock:
@@ -182,10 +198,13 @@ class HotkeyManager:
             warning = self.warning_message
 
         registration_warning = None
+        details = {}
         if backend is not None and ready and not disabled:
-            observed, registration_warning = read_registration_status(
-                lambda: backend.registration_status()
-            )
+            if isinstance(backend, Win32HotkeyBackend):
+                snapshot, details = backend.snapshot()
+                observed, registration_warning = read_registration_status(lambda: snapshot)
+            else:
+                observed, registration_warning = read_registration_status(backend.registration_status)
         states, confirmed = project_binding_report(
             configured, observed, disabled=disabled, current=True,
             generation=revision, observation_generation=revision,
@@ -200,9 +219,11 @@ class HotkeyManager:
                     generation=self._report_revision, observation_generation=revision,
                 )
                 backend_name = self._report_backend_name
+                details = {}
                 warnings = ["Configuration ou état modifié pendant le relevé ; enregistrement non confirmé."]
             return {
                 "backend": backend_name,
+                **details,
                 "bindings": confirmed,
                 "binding_states": states,
                 "warning": " ; ".join(warnings) or None,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+import sys
 
 import pytest
 
@@ -31,7 +32,8 @@ def test_ipc_roundtrip_and_token_security(tmp_path, monkeypatch, force_tcp: bool
     server = IPCServer(_handler, mode="standalone", force_tcp=force_tcp)
     ep = server.start()
     try:
-        assert ep.transport == ("tcp" if force_tcp else "unix")
+        expect_tcp = force_tcp or sys.platform == "win32" or not hasattr(socket, "AF_UNIX")
+        assert ep.transport == ("tcp" if expect_tcp else "unix")
         resp = send_command("ping", {"msg": "salut"})
         assert resp == {"pong": "salut", "count": 1}
 

@@ -19,6 +19,7 @@ from vcam.hotkeys import HotkeyManager
 from vcam.ipc import DaemonNotRunningError, IPCServer, get_active_endpoint, send_command
 from vcam.notify import Notifier
 from vcam.obs_mode import ObsModeController
+from vcam.windows_tray import WindowsTray
 
 logger = logging.getLogger("vcam.daemon")
 
@@ -41,6 +42,7 @@ class VCamDaemon:
         self._stop_event = threading.Event()
         self._notifier = Notifier(enabled=cfg.general.notifications)
         self._hotkeys = HotkeyManager(cfg.hotkeys)
+        self._tray: WindowsTray | None = None
 
         if controller is not None:
             self.controller = controller
@@ -70,6 +72,9 @@ class VCamDaemon:
     def _handle_ipc_command(self, cmd: str, args: dict[str, Any]) -> dict[str, Any]:
         if cmd == "status":
             return self.status()
+        if cmd == "rebind":
+            self._hotkeys.request_refresh()
+            return {"requested": True}
         if cmd == "toggle":
             return self.controller.toggle()
         if cmd == "switch":
@@ -88,6 +93,8 @@ class VCamDaemon:
         st = self.controller.status()
         st["pid"] = os.getpid()
         st["hotkeys"] = self._hotkeys.summary()
+        if sys.platform == "win32":
+            st["windows_tray"] = self._tray.state if self._tray else "disabled"
         return st
 
     def start(self, initial_slot: str = "content") -> dict[str, Any]:
@@ -106,23 +113,33 @@ class VCamDaemon:
             self.controller.stop()
             raise
 
+        actions = {
+            "toggle": ("Basculer Contenu <-> Caméra réelle", self._safe_action(self.controller.toggle)),
+            "real_cam": ("Activer Caméra réelle", self._safe_action(lambda: self.controller.switch("real"))),
+            "content": ("Activer Contenu projeté", self._safe_action(lambda: self.controller.switch("content"))),
+            "black": ("Écran noir / Pause", self._safe_action(lambda: self.controller.switch("black"))),
+        }
         if self.enable_hotkeys:
-            self._hotkeys.start(
-                {
-                    "toggle": ("Basculer Contenu <-> Caméra réelle", self._safe_action(self.controller.toggle)),
-                    "real_cam": ("Activer Caméra réelle", self._safe_action(lambda: self.controller.switch("real"))),
-                    "content": ("Activer Contenu projeté", self._safe_action(lambda: self.controller.switch("content"))),
-                    "black": ("Écran noir / Pause", self._safe_action(lambda: self.controller.switch("black"))),
-                }
-            )
+            self._hotkeys.start(actions)
+        if sys.platform == "win32" and self.cfg.general.windows_tray:
+            tray_actions = {name: callback for name, (_, callback) in actions.items()}
+            if self.cfg.general.mode == "obs":
+                del tray_actions["black"]  # OBS ne garantit pas une scène noire
+            if self._hotkeys.active_backend_name == "win32":
+                tray_actions["rebind"] = self._safe_action(self._hotkeys.request_refresh)
+            tray_actions["stop"] = self.request_stop
+            self._tray = WindowsTray()
+            self._tray.start(tray_actions)
         return self.status()
 
     def _safe_action(self, fn):
         def _wrapped() -> None:
+            if self._stop_event.is_set():
+                return
             try:
                 fn()
             except Exception as exc:
-                logger.error("Erreur lors d'un raccourci global : %s", exc)
+                logger.error("Erreur de commande VCam : %s", exc)
                 self._notifier.send("VCam — Erreur", str(exc))
         return _wrapped
 
@@ -152,6 +169,9 @@ class VCamDaemon:
 
     def stop(self) -> None:
         self._stop_event.set()
+        if self._tray is not None:
+            self._tray.stop()
+            self._tray = None
         self._hotkeys.stop()
         self._ipc.stop()
         self.controller.stop()

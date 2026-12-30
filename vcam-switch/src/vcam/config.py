@@ -29,6 +29,7 @@ class GeneralConfig:
     fit_mode: str = "fit"
     notifications: bool = True
     log_level: str = "INFO"
+    windows_tray: bool = True
 
 
 @dataclass
@@ -63,6 +64,7 @@ class HotkeysConfig:
     real_cam: str = "ctrl+alt+1"
     content: str = "ctrl+alt+2"
     black: str = "ctrl+alt+0"
+    toggle_backup: str = "shift+f9"
 
 
 @dataclass

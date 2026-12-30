@@ -12,6 +12,7 @@ from typing import Literal
 
 from vcam.config import AppConfig, get_config_path, load_config
 from vcam.devices import get_platform_summary, list_cameras, list_virtual_outputs
+from vcam.hotkeys.windows_map import read_keyboard_map
 
 CheckStatus = Literal["ok", "warn", "error"]
 
@@ -148,7 +149,8 @@ def _check_hotkeys(session_info: dict[str, str]) -> CheckResult:
         return CheckResult(
             category="Raccourcis globaux",
             status="warn",
-            detail="API Win32 disponible ; l'enregistrement des raccourcis configurés n'est pas vérifié.",
+            detail=f"Raccourcis non testés. {read_keyboard_map().describe()}",
+            fix_hint="Après démarrage, consultez vcam status. Testez la bascule et le menu Windows.",
         )
     if sys.platform == "darwin":
         return CheckResult(

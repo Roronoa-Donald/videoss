@@ -1,6 +1,6 @@
 # `vcam-switch` — Commutateur de Caméra Virtuelle CLI (Windows, Linux, macOS)
 
-Un outil **100 % terminal** (sans interface graphique), écrit en Python, conçu pour **projeter une vidéo en boucle** (ou image, écran, pause) comme caméra virtuelle dans vos réunions (**Zoom, Google Meet, Microsoft Teams, Discord…**) et **basculer instantanément vers votre caméra réelle** via un raccourci global (`Ctrl+Alt+4`) ou une commande simple (`vcam toggle`).
+Un outil **en ligne de commande** avec un menu de secours sous Windows, écrit en Python, conçu pour **projeter une vidéo en boucle** (ou image, écran, pause) comme caméra virtuelle dans vos réunions (**Zoom, Google Meet, Microsoft Teams, Discord…**) et **basculer instantanément vers votre caméra réelle** via un raccourci global (`Ctrl+Alt+4`) ou une commande simple (`vcam toggle`).
 
 ### Points forts
 - **Économe en RAM (~60–140 Mo)** : fonctionne **sans lancer OBS Studio** en mode par défaut (contre 400–900 Mo avec OBS ouvert).
@@ -110,6 +110,40 @@ Ensuite, dans **Zoom / Google Meet / Teams / Discord**, sélectionnez la caméra
 
 > **Touches rapides en mode premier plan (`vcam start`)** :
 > `[Espace]` Basculer · `[1]` Webcam réelle · `[2]` Contenu · `[b]` Pause/Noir · `[f]` Miroir · `[q]` Quitter
+
+### Windows — garder la main si le clavier ne répond plus
+
+Après la mise à jour, arrêtez VCam hors réunion, puis exécutez `python -m pip install -e .` dans le dossier `vcam-switch` avec votre environnement Python activé. Cette commande installe aussi le menu Windows. Relancez ensuite VCam. Utilisez le dossier source de la branche `main`, car l'archive `vcam-switch.zip` à la racine est ancienne.
+
+| Situation | Action |
+| --- | --- |
+| `Ctrl+Alt+4` ne répond plus | Essayez **Maj+F9**. Ce deuxième raccourci global reste actif en même temps que le premier. Les deux peuvent ouvrir la caméra réelle. |
+| Plus aucun raccourci ne fonctionne | Faites un **clic droit sur la caméra bleue** près de l'horloge, éventuellement dans les icônes masquées. Choisissez **Caméra réelle**, **Contenu** ou **Pause**. Un clic gauche seul ne déclenche rien. |
+| Le menu est absent | Utilisez `vcam cam`, `vcam content`, `vcam black` ou `vcam toggle` dans un autre terminal. Le tableau de bord au premier plan accepte aussi Espace. |
+| Un raccourci est refusé | VCam retente automatiquement chaque réservation refusée toutes les deux secondes, y compris après un refus total. Les raccourcis déjà acquis restent en place. |
+| Windows annonce un enregistrement, mais rien ne se passe | Choisissez **Réenregistrer les raccourcis** dans le menu ou exécutez `vcam rebind`. Cette action redemande toutes les combinaisons actuellement configurées, sans relancer la caméra. Vérifiez ensuite `vcam status` et testez la bascule. |
+
+En mode Windows natif (`auto` ou `win32`), VCam utilise uniquement `RegisterHotKey`. Il ne lance pas un second écouteur global quand une autre application occupe une combinaison. Le mode explicite `pynput` reste disponible sans la reprise native. En mode OBS, le menu ne propose pas Pause, car aucune scène noire n'est garantie.
+
+**Configuration facultative.** Modifiez ces entrées dans les sections existantes de `config.toml`, puis relancez VCam pour relire le fichier.
+
+```toml
+[general]
+windows_tray = true
+
+[hotkeys]
+backend = "auto"
+toggle = "ctrl+alt+4"
+toggle_backup = "shift+f9"
+```
+
+Choisissez une combinaison inutilisée par vos autres logiciels. Utilisez `toggle_backup = ""` pour libérer Maj+F9 ou `windows_tray = false` pour masquer le menu. Désactiver `toggle` désactive aussi la bascule de secours. L'option `--no-hotkeys` laisse le menu et les commandes du terminal disponibles.
+
+**Registre et limites.** `vcam doctor` consulte la valeur Windows `Scancode Map` en lecture seule. Pendant la diffusion, `vcam status` signale les changements observés et les actions potentiellement touchées. Une modification peut nécessiter un redémarrage de Windows pour prendre effet. Les autres outils de remappage peuvent agir sans modifier cette valeur. Aucune frappe n'est enregistrée dans un journal. Un enregistrement accepté par Windows ne prouve pas que la touche physique parviendra à VCam. La récupération du raccourci dépend de sa disponibilité. Le menu et les commandes locales restent indépendants du clavier global tant que le moteur et la session sont accessibles.
+
+**Vérification hors réunion.** Lancez `vcam start --dummy -c black --bg` puis `vcam status`. Contrôlez les deux lignes de bascule et le menu. Utilisez **Pause** puis **Contenu** et vérifiez l'état affiché après chaque action. Terminez par `vcam stop`. Le mode `--dummy` simule la sortie, mais une demande de caméra réelle peut ouvrir la webcam. Pour tester un conflit sans ouvrir la webcam ni modifier le registre, installez `python -m pip install -e ".[dev]"` et lancez `python -m pytest tests/test_windows_controls.py` sur Windows.
+
+Références Microsoft · [Réservation des raccourcis](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey) · [Réaffectation des touches](https://learn.microsoft.com/en-us/previous-versions/windows/hardware/hid/keyboard-and-mouse-class-drivers#scan-code-mapper-for-keyboards)
 
 ### Note Linux Wayland (GNOME / KDE / Hyprland)
 Sous Wayland, le moyen le plus fiable (zéro droit spécial) est d'associer le raccourci système **`Ctrl+Alt+4`** à la commande `vcam toggle` dans les paramètres clavier de votre bureau (ou d'installer `.[wayland]` et rejoindre le groupe `input` pour `evdev`).
